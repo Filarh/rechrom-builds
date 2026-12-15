@@ -64,22 +64,20 @@ jobs:
 
       - uses: Swatinem/rust-cache@v2
         if: steps.up.outputs.skip != 'true'
+        with:
+          cache-on-failure: true
 
       - name: Build
         if: steps.up.outputs.skip != 'true'
-        run: cargo check --release --locked -p rechrom_app --message-format=short
-
-      - name: Stop (check-only iteration)
-        if: steps.up.outputs.skip != 'true'
-        run: exit 1
+        run: cargo build --release --locked -p rechrom_app --message-format=short
 
       - name: Package
         if: steps.up.outputs.skip != 'true'
         run: |
           mkdir -p dist/rechrom
-          cp target/release/rechrom_app dist/rechrom/
+          cp target/release/rechrom dist/rechrom/
           [ -d assets ] && cp -r assets dist/rechrom/ || true
-          strip dist/rechrom/rechrom_app || true
+          strip dist/rechrom/rechrom || true
           tar -C dist -czf rechrom-linux-x86_64-haswell.tar.gz rechrom
           ls -lh rechrom-linux-x86_64-haswell.tar.gz
 

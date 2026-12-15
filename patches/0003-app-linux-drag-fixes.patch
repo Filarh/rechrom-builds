@@ -1,0 +1,26 @@
+diff --git a/apps/rechrom/src/native_drag/linux_payload.rs b/apps/rechrom/src/native_drag/linux_payload.rs
+index 5fab0b5..8bce2c1 100644
+--- a/apps/rechrom/src/native_drag/linux_payload.rs
++++ b/apps/rechrom/src/native_drag/linux_payload.rs
+@@ -40,7 +40,7 @@ pub(super) fn build(
+             }
+             offers.push((mime, file.bytes.clone()));
+             if direct_save.is_none() {
+-                direct_save = Some((name.into_owned(), file.bytes));
++                direct_save = Some((name, file.bytes));
+             }
+         }
+     }
+diff --git a/apps/rechrom/src/native_drag/x11.rs b/apps/rechrom/src/native_drag/x11.rs
+index 0b599a3..7fdcc5c 100644
+--- a/apps/rechrom/src/native_drag/x11.rs
++++ b/apps/rechrom/src/native_drag/x11.rs
+@@ -2,7 +2,7 @@
+ //! it never drains winit's X event queue or impersonates clipboard ownership.
+ use super::*;
+ use raw_window_handle::{HasDisplayHandle, HasWindowHandle, RawDisplayHandle, RawWindowHandle};
+-use std::{collections::HashMap, ffi::CStr, time::Duration};
++use std::{collections::HashMap, ffi::CStr, sync::Arc, time::Duration};
+ use x11rb::protocol::shape::{self, ConnectionExt as _};
+ use x11rb::{
+     connection::{Connection, RequestConnection},
