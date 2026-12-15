@@ -1,0 +1,73 @@
+name: build-linux
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "0 7 * * *"   # daily, 02:00 Ecuador
+
+permissions:
+  contents: write
+
+concurrency:
+  group: build
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    env:
+      RUSTC_BOOTSTRAP: "1"
+      RUSTFLAGS: "-C target-cpu=haswell"
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Upstream commit
+        id: up
+        run: |
+          sha=$(git ls-remote https://github.com/rechrom/rechrom refs/heads/main | cut -c1-12)
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+          if gh release view "r-$sha" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "skip=true" >> "$GITHUB_OUTPUT"; echo "Already built $sha"
+          fi
+
+      - name: Checkout rechrom
+        if: steps.up.outputs.skip != 'true'
+        uses: actions/checkout@v4
+        with:
+          repository: rechrom/rechrom
+          ref: main
+
+      - name: System deps
+        if: steps.up.outputs.skip != 'true'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential pkg-config \
+            libfontconfig-dev libfreetype-dev libx11-dev libxkbcommon-dev libwayland-dev
+
+      - name: Toolchain (pinned by rust-toolchain.toml)
+        if: steps.up.outputs.skip != 'true'
+        run: rustup show active-toolchain || rustup toolchain install
+
+      - uses: Swatinem/rust-cache@v2
+        if: steps.up.outputs.skip != 'true'
+
+      - name: Build
+        if: steps.up.outputs.skip != 'true'
+        run: cargo build --release --locked -p rechrom_app
+
+      - name: Package
+        if: steps.up.outputs.skip != 'true'
+        run: |
+          mkdir -p dist/rechrom
+          cp target/release/rechrom_app dist/rechrom/
+          [ -d assets ] && cp -r assets dist/rechrom/ || true
+          strip dist/rechrom/rechrom_app || true
+          tar -C dist -czf rechrom-linux-x86_64-haswell.tar.gz rechrom
+          ls -lh rechrom-linux-x86_64-haswell.tar.gz
+
+      - name: Release
+        if: steps.up.outputs.skip != 'true'
+        run: |
+          sha=${{ steps.up.outputs.sha }}
+          gh release create "r-$sha" rechrom-linux-x86_64-haswell.tar.gz \
+            -R "$GITHUB_REPOSITORY" --title "rechrom $sha" \
+            --notes "Build of rechrom/rechrom@$sha for x86-64 Haswell (-C target-cpu=haswell)." --latest
