@@ -1,0 +1,86 @@
+diff --git a/crates/base/skia/src/sksl/SkSLString.rs b/crates/base/skia/src/sksl/SkSLString.rs
+index fce2a1c..c2493e6 100644
+--- a/crates/base/skia/src/sksl/SkSLString.rs
++++ b/crates/base/skia/src/sksl/SkSLString.rs
+@@ -14,7 +14,7 @@ use super::SkSLDefines::SKSL_INT;
+ // Windows supplies the same primitives from the MSVC CRT (_snprintf_l,
+ // _strtod_l/_strtof_l with a classic "C" _locale_t); the num_get stage-2 atoms
+ // and classic space mask keep libc++'s values so SkSL float text is identical.
+-#[cfg(any(target_vendor = "apple", windows))]
++#[cfg(any(target_vendor = "apple", windows, target_os = "linux"))]
+ mod classic {
+     use core::ffi::{c_char, c_int, c_void};
+     #[cfg(target_vendor = "apple")]
+@@ -97,6 +97,41 @@ mod classic {
+     unsafe fn strtod_l(input: *const c_char, end: *mut *mut c_char, locale: *mut c_void) -> f64 {
+         _strtod_l(input, end, locale)
+     }
++    // Linux/glibc supplies strtod_l/strtof_l with a "C" locale_t from newlocale;
++    // glibc has no snprintf_l, so emit() installs the same locale with uselocale
++    // around snprintf. Atoms and the space mask mirror the Windows branch.
++    #[cfg(target_os = "linux")]
++    unsafe extern "C" {
++        fn snprintf(out: *mut c_char, count: usize, format: *const c_char, ...) -> c_int;
++        fn strtod_l(input: *const c_char, end: *mut *mut c_char, locale: *mut c_void) -> f64;
++        fn strtof_l(input: *const c_char, end: *mut *mut c_char, locale: *mut c_void) -> f32;
++        pub(super) fn strtoull(input: *const c_char, end: *mut *mut c_char, base: c_int) -> u64;
++        fn __errno_location() -> *mut c_int;
++        fn newlocale(mask: c_int, locale: *const c_char, base: *mut c_void) -> *mut c_void;
++        fn uselocale(locale: *mut c_void) -> *mut c_void;
++    }
++    #[cfg(target_os = "linux")]
++    static NUM_GET_ATOMS: [u8; 33] = *b"0123456789abcdefABCDEFxX+-pPiInN\0";
++    #[cfg(target_os = "linux")]
++    unsafe fn is_classic_space(c: u8) -> bool {
++        matches!(c, b' ' | b'\t' | b'\n' | 0x0b | 0x0c | b'\r')
++    }
++    #[cfg(target_os = "linux")]
++    fn c_locale() -> *mut c_void {
++        struct Locale(*mut c_void);
++        unsafe impl Send for Locale {}
++        unsafe impl Sync for Locale {}
++        static LOCALE: std::sync::OnceLock<Locale> = std::sync::OnceLock::new();
++        let locale = LOCALE
++            .get_or_init(|| {
++                Locale(unsafe { newlocale(libc::LC_ALL_MASK, c"C".as_ptr(), core::ptr::null_mut()) })
++            })
++            .0;
++        if locale.is_null() {
++            std::process::abort();
++        }
++        locale
++    }
+     // Internal stream state preserves consumption/EOF even though SkSL::stod only
+     // exposes fail() and finite(). EOF by itself is success, never failbit.
+     pub(super) struct FloatExtraction {
+@@ -224,6 +259,10 @@ mod classic {
+         {
+             _errno()
+         }
++        #[cfg(target_os = "linux")]
++        {
++            __errno_location()
++        }
+     }
+     pub(super) fn emit(value: f64, precision: i32) -> Vec<u8> {
+         let mut buf = [0u8; 30];
+@@ -249,6 +288,19 @@ mod classic {
+                 value,
+             )
+         };
++        #[cfg(target_os = "linux")]
++        let n = unsafe {
++            let previous = uselocale(c_locale());
++            let n = snprintf(
++                buf.as_mut_ptr().cast(),
++                buf.len(),
++                c"%.*g".as_ptr(),
++                precision,
++                value,
++            );
++            uselocale(previous);
++            n
++        };
+         // Exactly the SDK num_put narrow-buffer size. For precision7/9/17 every
+         // binary32/64 %g spelling fits; a violated private primitive bound cannot return
+         // a partial or fabricated number.

@@ -36,6 +36,21 @@ jobs:
           repository: rechrom/rechrom
           ref: main
 
+      - name: Checkout patches
+        if: steps.up.outputs.skip != 'true'
+        uses: actions/checkout@v4
+        with:
+          path: .builds
+
+      - name: Apply Linux patches
+        if: steps.up.outputs.skip != 'true'
+        run: |
+          set -e
+          for p in .builds/patches/*.patch; do
+            echo "::group::$p"; git apply --verbose "$p"; echo "::endgroup::"
+          done
+          rm -rf .builds
+
       - name: System deps
         if: steps.up.outputs.skip != 'true'
         run: |
@@ -52,7 +67,11 @@ jobs:
 
       - name: Build
         if: steps.up.outputs.skip != 'true'
-        run: cargo build --release --locked -p rechrom_app
+        run: cargo check --release --locked -p rechrom_app --message-format=short
+
+      - name: Stop (check-only iteration)
+        if: steps.up.outputs.skip != 'true'
+        run: exit 1
 
       - name: Package
         if: steps.up.outputs.skip != 'true'

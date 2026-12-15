@@ -1,0 +1,23 @@
+diff --git a/crates/base/skia/src/ports/SkOSFile_stdio.rs b/crates/base/skia/src/ports/SkOSFile_stdio.rs
+index ffcac09..fe7efc3 100644
+--- a/crates/base/skia/src/ports/SkOSFile_stdio.rs
++++ b/crates/base/skia/src/ports/SkOSFile_stdio.rs
+@@ -12,7 +12,8 @@ unsafe extern "C" {
+ }
+ #[cfg(all(not(target_vendor = "apple"), not(windows)))]
+ unsafe extern "C" {
+-    static mut stderr: *mut FILE;
++    #[link_name = "stderr"]
++    static mut libc_stderr: *mut FILE;
+ }
+ #[cfg(windows)]
+ unsafe extern "C" {
+@@ -31,7 +32,7 @@ unsafe fn stderr() -> *mut FILE {
+     }
+     #[cfg(all(not(target_vendor = "apple"), not(windows)))]
+     {
+-        stderr
++        libc_stderr
+     }
+ }
+ 
